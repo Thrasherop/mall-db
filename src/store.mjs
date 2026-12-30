@@ -29,7 +29,7 @@ export class Store {
   }
   add(game, name, score) {
     const l = this.scores[game] ?? []; if (l.some((x) => x.name === name && x.score === score)) return l.findIndex((x) => x.name === name && x.score === score) + 1;      // sent twice
-    const at = this.place(game, name, score); if (!at) return 0; l.splice(at - 1, 0, { name, score, date: new Date(this.now()).toISOString().slice(0, 10) });
+    const at = this.place(game, name, score); if (!at) return 0; l.splice(at - 1, 0, { name, score, date: new Date(this.now()).toLocaleDateString('sv-SE', { timeZone: 'America/Denver' }) });
     if (name) { let n = 0; for (let i = 0; i < l.length; i++) if (l[i].name === name && ++n > SAME) l.splice(i--, 1); } this.scores[game] = l.slice(0, TOP); this.changed(false); return at;
   }
   removeScore(game, at) { const l = this.scores[game]; if (!l?.[at - 1]) return null; const [x] = l.splice(at - 1, 1); if (!l.length) delete this.scores[game]; this.changed(false); return x; }
