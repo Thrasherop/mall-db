@@ -13,5 +13,7 @@ export class Limits {
     const r = this.rules[what], t = this.now(), mine = this.count(`${what} ${who}`, t, r.seconds), all = this.count(what, t, r.seconds);
     if (mine.length >= r.each || all.length >= r.all) return false; this.seen.set(`${what} ${who}`, [...mine, t]); this.seen.set(what, [...all, t]); return true;
   }
+  /** Whether it may happen, without counting it. */
+  left(what, who) { const r = this.rules[what], t = this.now(); return this.count(`${what} ${who}`, t, r.seconds).length < r.each && this.count(what, t, r.seconds).length < r.all; }
   sweep() { const t = this.now(); for (const [k, l] of this.seen) if (l.at(-1) < t - 3600000) this.seen.delete(k); }
 }

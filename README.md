@@ -1,20 +1,40 @@
-# Shared floor and scores
+# mall-db
 
-A small service behind the mall: the ten best scores of each arcade game, and things visitors put down on the floor for others to find. Visitors never reach it directly, only through the mall.
+The one place where the [mall](https://github.com/Thrasherop/mall) keeps data: a small program with a SQLite file. Visitors never reach it directly, only through the mall, under `/db/`.
 
-- **Setting it up:** [docs/DEPLOY.md](docs/DEPLOY.md)
-- **Running it, removing a score or a table:** [deploy/README.md](deploy/README.md)
-- **The rule for names** beside a score: [src/name.mjs](src/name.mjs), the only place. The page builds its question from it.
-
-It keeps to itself for a reason: it is the only part of the mall that writes something visitors send. The mall's own container can't write anything, and stays that way. When this one is missing or down, the mall simply has no scores and no shared floor.
-
-| File | |
+| It keeps | Who may |
 |---|---|
-| `src/server.mjs` | What can be asked and sent |
-| `src/rules.mjs` | What is believable: games, highest scores, floors. It asks the mall, so a new game or a moved wall needs no change here |
-| `src/name.mjs` | Names |
-| `src/limits.mjs` | How often |
-| `src/store.mjs` | The file, always replaced as a whole |
-| `src/ctl.mjs` | For the script `shared` on the server |
+| The ten best scores of each arcade game | everyone |
+| Things put down on the mall's floor | everyone; swept after five minutes with nobody there |
+| Reviewers' notes about the horses in the Stables | only someone with a private link, and only their own |
 
-`node tests/check.mjs` tries everything against a made-up mall: impossible scores and places, floods, huge messages, being killed while writing, and the sweeping with a short clock. It needs only Node 20. The mall's `tests/shared.mjs` tries it in two browsers.
+**The mall works without it.** When it's missing or down, the scores and the shared floor aren't offered, and horse notes wait in the reviewer's browser.
+
+- **Running it on the server, links, copies:** [deploy/README.md in the mall's repo](https://github.com/Thrasherop/mall/blob/main/deploy/README.md). It is a second container in the mall's own stack
+- **Keeping something new:** [docs/ADDING.md](docs/ADDING.md)
+- **The rule for names** beside a score: [src/kinds/name.mjs](src/kinds/name.mjs), the only place
+
+## What's where
+
+| | |
+|---|---|
+| `src/kinds.mjs` | The list of all kinds of data |
+| `src/kinds/` | One file for each: its tables, checks, limits and what one can ask it |
+| `src/db.mjs` | Opening the file, updating it step by step, daily copies |
+| `src/server.mjs` | What all kinds have in common: requests, sizes, limits, keys |
+| `src/rules.mjs` | Asks the mall which games and floors there are |
+| `src/ctl.mjs` | The commands for the server's owner |
+
+In its folder `/data`: `mall.db`, `backups/` (a copy a day, the last 14, and one from before each update) and `export/horse-notes.json` (all current notes, for reading over SSH).
+
+## Trying it
+
+Node 24 and nothing else: `node tests/check.mjs`. It makes up its own mall. With a real one: `PORT=8154 INSIDE_PORT=8155 DATA_DIR=data MALL_URL=http://localhost:8130 node src/server.mjs`
+
+## What it promises
+
+- **Saved means on the disk.** The answer comes after the write. The tests kill it in the middle, again and again.
+- **A damaged or newer database is never replaced.** It stops and says so.
+- **No addresses** are kept or logged. For the limits they are scrambled, in memory, for an hour.
+- **Keys** of private links are kept only as a hash. Notes and keys never reach the log.
+- **Games run in the visitor's browser,** so someone determined can send a made-up score. There is a highest believable one for each game, ten scores an hour for each address, and a command that removes one.

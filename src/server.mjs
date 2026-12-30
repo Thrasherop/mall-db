@@ -1,56 +1,50 @@
-// What visitors of the mall share: the best scores of each game, and things put down on the floor. Only the mall can reach it.
-//   GET  /shared/state?rev=<n>   everything, or only { rev } if nothing has changed. Asking also says that someone is here.
-//   POST /shared/score           { game, score, name }                          ->  { place, table }
-//   POST /shared/drop            { kind, variant, zone, x, y, z, turn }          ->  { item }
-//   POST /shared/take            { id }                                         ->  { item }
+// The mall's data. Only the mall can reach this, and passes on what visitors ask for under /db/. What there is to ask for is in kinds/;
+// here is what all kinds have in common:
+//   GET  /db/state?rev=<n>   everything public, or only { rev } if nothing has changed. Asking also says that someone is here.
+//   what the kinds add       such as POST /db/score, or GET /db/horse-notes with a private key
 // A second door, only for this container itself, is for the script on the server: see ctl.mjs.
-import http from 'node:http';
-import { Store } from './store.mjs'; import { Limits, visitor } from './limits.mjs'; import { Rules, goodDrop, goodScore } from './rules.mjs'; import { goodName, RULE } from './name.mjs';
+import http from 'node:http'; import path from 'node:path'; import fs from 'node:fs'; import { Db, day } from './db.mjs'; import { Limits, visitor } from './limits.mjs'; import { Mall } from './rules.mjs'; import kinds from './kinds.mjs';
 
-const E = process.env, num = (k, d) => { const n = Number(E[k]); return E[k] !== undefined && E[k] !== '' && Number.isFinite(n) && n > 0 ? n : d; };
-const S = new Store(E.STATE_DIR ?? '/state', { items: num('MOST_ITEMS', 60) }), R = new Rules(E.MALL_URL ?? 'http://mall', { soon: num('ASK_SECONDS', 5) * 1000 }), EMPTY = num('EMPTY_SECONDS', 300) * 1000;
-const L = new Limits({ state: { each: num('ASKS_A_MINUTE', 120), all: 6000, seconds: 60 }, score: { each: num('SCORES_AN_HOUR', 10), all: 300, seconds: 3600 }, drop: { each: num('DROPS_A_MINUTE', 20), all: 200, seconds: 60 }, take: { each: num('TAKES_A_MINUTE', 40), all: 400, seconds: 60 } });
-const SAY = { closed: "The shared floor and the score tables are closed right now.", slow: 'That was a lot at once. Try again in a while.', bad: "That can't be right.", place: "There's no floor there to put it on.", gone: 'Someone was faster.', name: `${RULE.hint}, please. Not that one.`, low: "It isn't among the best any more.", none: 'Nothing here.', broken: "That didn't work." };
-let lastSeen = Date.now();
+const E = process.env, num = (k, d) => { const n = Number(E[k]); return E[k] !== undefined && E[k] !== '' && Number.isFinite(n) && n > 0 ? n : d; }, now = Date.now, today = () => day(now()), dir = E.DATA_DIR ?? '/data';
+process.umask(0o022); let db; try { db = new Db(dir, kinds, now); } catch (e) { console.error(`NOT STARTED, and nothing was changed: ${e.message}\nCopies are in ${path.join(dir, 'backups')}. The README beside the compose file says how to put one back.`); process.exit(1); }
 
-const json = (res, code, v, more = {}) => { const b = JSON.stringify(v); res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(b), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow', ...more }); res.end(b); }, no = (res, status, code, more) => json(res, status, { code, message: SAY[code] }, more);
-/** Reads at most 500 bytes. Whoever sends more is cut off instead of listened to. */
-async function body(req) { let n = 0; const parts = []; if (+req.headers['content-length'] > 500) return null; for await (const b of req) { n += b.length; if (n > 500) return null; parts.push(b); } try { const v = JSON.parse(Buffer.concat(parts).toString('utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } }
+const mall = new Mall(E.MALL_URL ?? 'http://mall', Object.assign({}, ...kinds.map((k) => k.asks ?? {})), num('ASK_SECONDS', 5) * 1000);
+const limits = new Limits(Object.assign({ state: { each: num('ASKS_A_MINUTE', 120), all: 6000, seconds: 60 }, wrong: { each: 20, all: 300, seconds: 60 } }, ...kinds.map((k) => k.limits?.(num) ?? {})));
+let rev = now(), lastSeen = now(); const visitors = { idle: () => now() - lastSeen }, changed = () => { rev++; }, on = {};
+/** An answer that says no: a number for the browser, a word for the page, a sentence for the visitor. */
+class No { constructor(status, code, message, more = {}) { this.status = status; this.body = { code, message, ...more }; } } const no = (status, code, message = NO[code], more) => new No(status, code, message, more);
+const NO = { slow: 'That was a lot at once. Try again in a while.', bad: "That can't be right.", none: 'Nothing here.', closed: 'The shared floor and the score tables are closed right now.', key: "This link doesn't work any more.", broken: "That didn't work." };
+const parts = kinds.map((k) => ({ id: k.id, ...k.setup({ db, dir, now, today, mall, changed, no, num, visitors, on }) })), routes = Object.assign({}, ...parts.map((p) => p.routes ?? {})), ctl = Object.assign({}, ...parts.map((p) => p.ctl ?? {}));
 
-const all = () => ({ rev: S.rev, open: !S.closed, name: RULE, items: S.closed || !R.floor ? [] : S.items, floor: !!R.floor && !S.closed, scores: S.closed || !R.games ? {} : Object.fromEntries(Object.keys(R.games).map((g) => [g, S.scores[g] ?? []])) });
-
-const post = {
-  score(res, v, who) {
-    if (!goodScore(v.game, v.score, R.games)) return no(res, 400, 'bad'); const name = goodName(v.name); if (name === null) return no(res, 400, 'name'); if (!L.may('score', who)) return no(res, 429, 'slow');
-    const place = S.add(v.game, name, v.score); if (!place) return json(res, 409, { code: 'low', message: SAY.low, table: S.scores[v.game] ?? [] }); json(res, 200, { place, table: S.scores[v.game], rev: S.rev });
-  },
-  drop(res, v, who) { const i = goodDrop(v, R.floor); if (!i) return no(res, 400, 'place'); if (!L.may('drop', who)) return no(res, 429, 'slow'); json(res, 200, { item: S.drop(i), rev: S.rev }); },
-  take(res, v, who) { if (typeof v.id !== 'string' || !/^[\w-]{12}$/.test(v.id)) return no(res, 400, 'bad'); if (!L.may('take', who)) return no(res, 429, 'slow'); const i = S.take(v.id); if (!i) return no(res, 410, 'gone'); json(res, 200, { item: i, rev: S.rev }); },
-};
+const send = (res, status, v, more = {}) => { const b = JSON.stringify(v); res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(b), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow', ...more }); res.end(b); }, answer = (res, r, more) => r instanceof No ? send(res, r.status, r.body, more) : send(res, 200, r, more);
+/** Reads at most so many bytes. Whoever sends more is cut off instead of listened to. */
+async function body(req, most) { let n = 0; const l = []; if (+req.headers['content-length'] > most) return null; for await (const b of req) { n += b.length; if (n > most) return null; l.push(b); } try { const v = JSON.parse(Buffer.concat(l).toString('utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } }
+const state = () => Object.assign({ rev, open: !on.access.closed }, ...parts.map((p) => (on.access.closed ? p.closed : p.state)?.() ?? {})), BYE = { Connection: 'close' };
 
 const server = http.createServer({ maxHeaderSize: 8192 }, async (req, res) => {
   try {
-    const [p, q = ''] = req.url.split('?'), m = req.method; if (p === '/healthz' && m === 'GET') return json(res, 200, { ok: true });
+    const [p, q = ''] = req.url.split('?'), m = req.method; if (p === '/healthz' && m === 'GET') return send(res, 200, { ok: true });
     // The mall sets this header itself and throws away whatever a visitor sent. Nothing else can reach this service.
-    const who = visitor(req.headers['x-visitor']);
-    if (p === '/shared/state' && m === 'GET') { if (!L.may('state', who)) return no(res, 429, 'slow'); lastSeen = Date.now(); return json(res, 200, q === `rev=${S.rev}` ? { rev: S.rev } : all()); }
-    const what = /^\/shared\/(score|drop|take)$/.exec(p)?.[1]; if (!what || m !== 'POST') return no(res, 404, 'none');
+    const who = visitor(req.headers['x-visitor']), may = (what) => limits.may(what, who); if (!p.startsWith('/db/')) return answer(res, no(404, 'none'));
+    if (p === '/db/state' && m === 'GET') { if (!may('state')) return answer(res, no(429, 'slow')); lastSeen = now(); return send(res, 200, q === `rev=${rev}` ? { rev } : state()); }
+    const key = `${m} ${p.slice(3)}`, r = Object.hasOwn(routes, key) ? routes[key] : null; if (!r) return answer(res, no(404, 'none'));
     // Another website can't send this for someone: it needs JSON, and the browser says where a request comes from.
-    const from = req.headers['sec-fetch-site']; if ((from && from !== 'same-origin') || !/^application\/json\b/.test(req.headers['content-type'] ?? '')) return no(res, 403, 'bad', { Connection: 'close' });
-    if (S.closed) return no(res, 503, 'closed', { Connection: 'close' }); const v = await body(req); if (!v) return no(res, 400, 'bad', { Connection: 'close' }); lastSeen = Date.now(); post[what](res, v, who);
-  } catch (e) { console.error('error:', e.message); if (!res.headersSent && !res.destroyed) no(res, 500, 'broken'); else res.destroy(); }
+    const from = req.headers['sec-fetch-site']; if ((from && from !== 'same-origin') || (m !== 'GET' && !/^application\/json\b/.test(req.headers['content-type'] ?? ''))) return answer(res, no(403, 'bad'), BYE);
+    let person = null; if (r.key) { if (!limits.left('wrong', who)) return answer(res, no(429, 'slow'), BYE); person = on.access.person(/^Bearer ([\w-]+)$/.exec(req.headers.authorization ?? '')?.[1], r.key); if (!person) { may('wrong'); return answer(res, no(401, 'key'), BYE); } }
+    if (r.public && on.access.closed) return answer(res, no(503, 'closed'), BYE); let v = null; if (m !== 'GET') { v = await body(req, r.most ?? 500); if (!v) return answer(res, no(400, 'bad'), BYE); } lastSeen = now();
+    const a = r.run({ v, person, may }); if (r.public && !(a instanceof No)) a.rev = rev; answer(res, a);
+  } catch (e) { console.error('error:', e.message); if (!res.headersSent && !res.destroyed) answer(res, no(500, 'broken')); else res.destroy(); }
 });
 server.headersTimeout = 10000; server.requestTimeout = 10000; server.keepAliveTimeout = 20000; server.maxConnections = 500;
 
 // ---- for the script on the server. Listens inside the container only: the mall can't reach it, and so nobody else can.
-const inside = http.createServer(async (req, res) => {
-  const [, what, a, b] = req.url.split('/').map(decodeURIComponent); if (req.method !== 'POST') return no(res, 404, 'none');
-  if (what === 'status') return json(res, 200, { closed: S.closed, games: R.games, floor: R.floor && Object.keys(R.floor.zones), scores: S.scores, items: S.items, idle: Math.round((Date.now() - lastSeen) / 1000), sick: !!S.sick });
-  if (what === 'remove') return json(res, 200, { removed: S.removeScore(a, Number(b)) }); if (what === 'clear') return json(res, 200, { removed: S.clearScores(a) }); if (what === 'sweep') return json(res, 200, { removed: S.clearFloor() });
-  if (what === 'close' || what === 'open') { S.closed = what === 'close'; S.changed(false); return json(res, 200, { closed: S.closed }); } no(res, 404, 'none');
+Object.assign(ctl, {
+  status: () => ({ lines: [on.access.closed ? 'CLOSED for scores and the floor: open them again with ./db open' : 'Open.', ...parts.flatMap((p) => p.status?.() ?? []), `Database: ${Math.ceil(fs.statSync(db.file).size / 1024)} KB, ${fs.readdirSync(db.copies).filter((f) => f.endsWith('.db')).length} copies in backups/.`, ...(db.sick ? [`PROBLEM: ${db.sick}`] : [])] }),
+  backup: () => { const n = `mall-by-hand-${new Date(now()).toISOString().slice(0, 19).replace(/[:T]/g, '-')}.db`; db.copy(n); return { file: n }; },
 });
+const inside = http.createServer(async (req, res) => { try { const [, what, ...a] = req.url.split('/').map(decodeURIComponent); if (req.method !== 'POST' || !Object.hasOwn(ctl, what)) return answer(res, no(404, 'none')); const r = ctl[what](...a); if (['close', 'open'].includes(what)) changed(); send(res, 200, r); } catch (e) { send(res, 200, { error: e.message }); } });
 
-// Nobody has asked for five minutes: the floor is swept. After a restart the five minutes begin again.
-setInterval(() => { L.sweep(); if (S.items.length && Date.now() - lastSeen > EMPTY) console.log(`nobody here: ${S.clearFloor()} things swept up`); }, Math.min(10000, EMPTY / 4));
-server.listen(num('PORT', 8080), E.HOST, () => console.log(`shared: ${Object.keys(S.scores).length} tables, ${S.items.length} things on the floor`)); inside.listen(num('INSIDE_PORT', 8081), '127.0.0.1'); R.look();
-for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { if (S.timer) S.save(); process.exit(0); });
+const quietly = (f) => () => { try { f(); } catch (e) { console.error('error:', e.message); } }; setInterval(() => limits.sweep(), 60000).unref(); for (const p of parts) if (p.every) setInterval(quietly(p.every.run), p.every.ms).unref();
+db.daily(); setInterval(() => db.daily(), num('COPY_CHECK_SECONDS', 600) * 1000).unref();
+server.listen(num('PORT', 8080), E.HOST, () => console.log('mall-db: ready')); inside.listen(num('INSIDE_PORT', 8081), '127.0.0.1'); mall.look(changed);
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { try { db.close(); } catch {} process.exit(0); });
