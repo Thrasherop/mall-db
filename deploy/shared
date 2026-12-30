@@ -1,0 +1,7 @@
+#!/bin/sh
+# ./shared <command>    See README.md. Everything here works while the mall is open.
+cd "$(dirname "$0")" || exit 1
+case "${1:-status}" in
+  status|scores|remove|clear|sweep|close|open) exec docker compose exec -T shared node src/ctl.mjs "$@" ;;
+  *) echo "./shared status | scores [game] | remove <game> <place> | clear <game> | sweep | close | open"; exit 1 ;;
+esac
