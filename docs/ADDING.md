@@ -45,13 +45,13 @@ export default {
 | It can return | |
 |---|---|
 | `state`, `closed` | Its part of `GET /db/state` |
-| `routes` | `'GET /x'` or `'POST /x'`: `{ public, key, most, run }` |
+| `routes` | `'GET /x'` or `'POST /x'`: `{ public, most, run }` |
 | `every` | `{ ms, run }`: something to do now and then |
 | `ctl` | Commands for the owner. `src/ctl.mjs` prints them |
 | `status` | A line for `./db status` |
 
 - **`public: true`**: the owner can switch it off with `./db close`.
-- **`key: 'guests'`**: only with a private link that was made for this. `run` then gets `person`. Links are made with `ctl.link(name, may)`, see `kinds/access.mjs`; `./db link` makes those for the horses.
+- **`run({ v, name, may })`**: the message, the `X-Name` a page sent (unchecked), and `may('<limit>')`.
 - **`most`**: the largest message in bytes. Without it, 500.
 
 ## Before it is done

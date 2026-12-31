@@ -1,7 +1,7 @@
 // The mall's data. Only the mall can reach this, and passes on what visitors ask for under /db/. What there is to ask for is in kinds/;
 // here is what all kinds have in common:
 //   GET  /db/state?rev=<n>   everything public, or only { rev } if nothing has changed. Asking also says that someone is here.
-//   what the kinds add       such as POST /db/score, or GET /db/horse-notes with a private key
+//   what the kinds add       such as POST /db/score, or GET /db/horse-notes with a name
 // A second door, only for this container itself, is for the script on the server: see ctl.mjs.
 import http from 'node:http'; import path from 'node:path'; import fs from 'node:fs'; import { Db, day } from './db.mjs'; import { Limits, visitor } from './limits.mjs'; import { Mall } from './rules.mjs'; import kinds from './kinds.mjs';
 
@@ -9,11 +9,11 @@ const E = process.env, num = (k, d) => { const n = Number(E[k]); return E[k] !==
 process.umask(0o022); let db; try { db = new Db(dir, kinds, now); } catch (e) { console.error(`NOT STARTED, and nothing was changed: ${e.message}\nCopies are in ${path.join(dir, 'backups')}. The README beside the compose file says how to put one back.`); process.exit(1); }
 
 const mall = new Mall(E.MALL_URL ?? 'http://mall', Object.assign({}, ...kinds.map((k) => k.asks ?? {})), num('ASK_SECONDS', 5) * 1000);
-const limits = new Limits(Object.assign({ state: { each: num('ASKS_A_MINUTE', 120), all: 6000, seconds: 60 }, wrong: { each: 20, all: 300, seconds: 60 } }, ...kinds.map((k) => k.limits?.(num) ?? {})));
+const limits = new Limits(Object.assign({ state: { each: num('ASKS_A_MINUTE', 120), all: 6000, seconds: 60 } }, ...kinds.map((k) => k.limits?.(num) ?? {})));
 let rev = now(), lastSeen = now(); const visitors = { idle: () => now() - lastSeen }, changed = () => { rev++; }, on = {};
 /** An answer that says no: a number for the browser, a word for the page, a sentence for the visitor. */
 class No { constructor(status, code, message, more = {}) { this.status = status; this.body = { code, message, ...more }; } } const no = (status, code, message = NO[code], more) => new No(status, code, message, more);
-const NO = { slow: 'That was a lot at once. Try again in a while.', bad: "That can't be right.", none: 'Nothing here.', closed: 'The shared floor and the score tables are closed right now.', key: "This link doesn't work any more.", broken: "That didn't work." };
+const NO = { slow: 'That was a lot at once. Try again in a while.', bad: "That can't be right.", none: 'Nothing here.', closed: 'The shared floor and the score tables are closed right now.', broken: "That didn't work." };
 const parts = kinds.map((k) => ({ id: k.id, ...k.setup({ db, dir, now, today, mall, changed, no, num, visitors, on }) })), routes = Object.assign({}, ...parts.map((p) => p.routes ?? {})), ctl = Object.assign({}, ...parts.map((p) => p.ctl ?? {}));
 
 const send = (res, status, v, more = {}) => { const b = JSON.stringify(v); res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(b), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow', ...more }); res.end(b); }, answer = (res, r, more) => r instanceof No ? send(res, r.status, r.body, more) : send(res, 200, r, more);
@@ -30,9 +30,8 @@ const server = http.createServer({ maxHeaderSize: 8192 }, async (req, res) => {
     const key = `${m} ${p.slice(3)}`, r = Object.hasOwn(routes, key) ? routes[key] : null; if (!r) return answer(res, no(404, 'none'));
     // Another website can't send this for someone: it needs JSON, and the browser says where a request comes from.
     const from = req.headers['sec-fetch-site']; if ((from && from !== 'same-origin') || (m !== 'GET' && !/^application\/json\b/.test(req.headers['content-type'] ?? ''))) return answer(res, no(403, 'bad'), BYE);
-    let person = null; if (r.key) { if (!limits.left('wrong', who)) return answer(res, no(429, 'slow'), BYE); person = on.access.person(/^Bearer ([\w-]+)$/.exec(req.headers.authorization ?? '')?.[1], r.key); if (!person) { may('wrong'); return answer(res, no(401, 'key'), BYE); } }
     if (r.public && on.access.closed) return answer(res, no(503, 'closed'), BYE); let v = null; if (m !== 'GET') { v = await body(req, r.most ?? 500); if (!v) return answer(res, no(400, 'bad'), BYE); } lastSeen = now();
-    const a = r.run({ v, person, may }); if (r.public && !(a instanceof No)) a.rev = rev; answer(res, a);
+    const a = r.run({ v, name: req.headers['x-name'], may }); if (r.public && !(a instanceof No)) a.rev = rev; answer(res, a);
   } catch (e) { console.error('error:', e.message); if (!res.headersSent && !res.destroyed) answer(res, no(500, 'broken')); else res.destroy(); }
 });
 server.headersTimeout = 10000; server.requestTimeout = 10000; server.keepAliveTimeout = 20000; server.maxConnections = 500;
