@@ -6,11 +6,11 @@ The one place where the [mall](https://github.com/Thrasherop/mall) keeps data: a
 |---|---|
 | The ten best scores of each arcade game | everyone |
 | Things put down on the mall's floor | everyone; swept after five minutes with nobody there |
-| Reviewers' notes about the horses in the Stables | only someone with a private link, and only their own |
+| Notes about the horses in the Stables | anyone who types a name; it proves nothing |
 
-**The mall works without it.** When it's missing or down, the scores and the shared floor aren't offered, and horse notes wait in the reviewer's browser.
+**The mall works without it.** When it's missing or down, the scores and the shared floor aren't offered, and horse notes wait in the writer's browser.
 
-- **Running it on the server, links, copies:** [deploy/README.md in the mall's repo](https://github.com/Thrasherop/mall/blob/main/deploy/README.md). It is a second container in the mall's own stack
+- **Running it on the server, copies:** [deploy/README.md in the mall's repo](https://github.com/Thrasherop/mall/blob/main/deploy/README.md). It is a second container in the mall's own stack
 - **Keeping something new:** [docs/ADDING.md](docs/ADDING.md)
 - **The rule for names** beside a score: [src/kinds/name.mjs](src/kinds/name.mjs), the only place
 
@@ -36,5 +36,5 @@ Node 24 and nothing else: `node tests/check.mjs`. It makes up its own mall. With
 - **Saved means on the disk.** The answer comes after the write. The tests kill it in the middle, again and again.
 - **A damaged or newer database is never replaced.** It stops and says so.
 - **No addresses** are kept or logged. For the limits they are scrambled, in memory, for an hour.
-- **Keys** of private links are kept only as a hash. Notes and keys never reach the log.
+- **Horse notes close by themselves** when more than 10 KB arrive within ten minutes, from everyone together (`NOTES_BYTES`), until `./db open notes`. A note is only ever text: bound into the SQL, written as JSON, without control characters. Notes and names never reach the log.
 - **Games run in the visitor's browser,** so someone determined can send a made-up score. There is a highest believable one for each game, ten scores an hour for each address, and a command that removes one.
