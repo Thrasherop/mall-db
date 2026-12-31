@@ -2,6 +2,7 @@
 import access from './kinds/access.mjs';
 import scores from './kinds/scores.mjs';
 import floor from './kinds/floor.mjs';
+import lockers from './kinds/lockers.mjs';
 import horseNotes from './kinds/horse-notes.mjs';
 
-export default [access, scores, floor, horseNotes];
+export default [access, scores, floor, lockers, horseNotes];
