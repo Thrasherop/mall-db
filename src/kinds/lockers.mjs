@@ -25,7 +25,7 @@ export default {
     manage: { each: 60, all: 200, seconds: 60 }, 'manage-wrong': { each: 5, all: 50, seconds: 900 },
   }),
   setup({ db, today, mall, changed, no, num, secret, on }) {
-    const COUNT = num('LOCKERS', 120), ROOM = num('LOCKER_THINGS', 12), MANAGE = secret('LOCKERS_PASSWORD'), LATER = 'Try again in a quarter of an hour.';
+    const COUNT = num('LOCKERS', 120), ROOM = num('LOCKER_THINGS', 12), MANAGE = secret('LOCKERS_PASSWORD'), LATER = 'Try again in a quarter of an hour.', GONE = "This locker isn't there any more.";
     const things = (l) => db.all('SELECT id, kind, variant FROM locker_things WHERE locker = ? ORDER BY n', l.id).map((r) => ({ ...r })), full = () => db.get('SELECT count(*) AS n FROM lockers').n;
     /** The locker with this number, if the code word is right: { l }. { l: null } if it is free, and { not } with the answer if it can't be opened. */
     const enter = (v, may, over) => {
@@ -39,7 +39,7 @@ export default {
     };
     /** One thing in or out. act() says what came of it, or { no: [status, code, message] }; that is remembered together with the move itself. */
     const move = ({ v, may, over }, asked, floor, act) => {
-      if (typeof v.once !== 'string' || !/^[\w-]{16,40}$/.test(v.once)) return no(400, 'bad'); const { l, not } = enter(v, may, over); if (not) return not; if (!l) return no(410, 'removed', "This locker isn't there any more.");
+      if (typeof v.once !== 'string' || !/^[\w-]{16,40}$/.test(v.once)) return no(400, 'bad'); const { l, not } = enter(v, may, over); if (not) return not; if (!l) return no(410, 'removed', GONE);
       const say = (a) => (a.no ? no(...a.no, { things: things(l) }) : { ...a, things: things(l) }), was = db.get('SELECT asked, answer FROM locker_answers WHERE locker = ? AND once = ?', l.id, v.once); asked = JSON.stringify(asked);
       if (was) return was.asked === asked ? say(JSON.parse(was.answer)) : no(400, 'bad'); if (!may('locker') || (floor === 'onto' && !may('drop'))) return no(429, 'slow');
       const a = db.together(() => {
@@ -51,11 +51,11 @@ export default {
     return {
       state: () => ({ lockers: { count: COUNT, room: ROOM, taken: db.all('SELECT number FROM lockers ORDER BY number').map((r) => r.number), manage: !!MANAGE, ask: ASK } }), closed: () => ({ lockers: null }),
       routes: {
-        // Opens it, or makes a free one yours.
+        // Opens it, or makes a free one yours. With claim: false it only opens: for a page that looks again at a locker it has open.
         'POST /locker': { public: true, most: 1000, run({ v, may, over }) {
-          const { l, not, word } = enter(v, may, over); if (not) return not; if (!l && v.number > COUNT) return no(400, 'number', `There are lockers 1 to ${COUNT}.`); if (!may('locker')) return no(429, 'slow');
+          if (v.claim !== undefined && typeof v.claim !== 'boolean') return no(400, 'bad'); const { l, not, word } = enter(v, may, over); if (not) return not; if (!l && v.claim !== false && v.number > COUNT) return no(400, 'number', `There are lockers 1 to ${COUNT}.`); if (!may('locker')) return no(429, 'slow');
           if (l) { if (l.used !== today()) db.run('UPDATE lockers SET used = ? WHERE id = ?', today(), l.id); return { number: l.number, fresh: false, things: things(l), room: ROOM }; }
-          if (!may('locker-claim')) return no(429, 'slow', 'That was a lot of new lockers. Try again in an hour.'); db.run('INSERT INTO lockers (number, word, made, used) VALUES (?, ?, ?, ?)', v.number, word, today(), today()); changed();
+          if (v.claim === false) return no(410, 'removed', GONE); if (!may('locker-claim')) return no(429, 'slow', 'That was a lot of new lockers. Try again in an hour.'); db.run('INSERT INTO lockers (number, word, made, used) VALUES (?, ?, ?, ?)', v.number, word, today(), today()); changed();
           return { number: v.number, fresh: true, things: [], room: ROOM };
         } },
         // From the floor (id), or from a visitor's hand (kind, variant): the page alone knows what is in a hand, as when something is put down.
@@ -80,7 +80,7 @@ export default {
         // By the locker's own id from the list, not its number: sent twice, it can't hit whoever took the number meanwhile.
         'POST /lockers/remove': { run({ v, may, over }) {
           const not = manage(v, may, over); if (not) return not; if (!whole(v.id, 1, Number.MAX_SAFE_INTEGER)) return no(400, 'bad');
-          const l = db.get('DELETE FROM lockers WHERE id = ? RETURNING number', v.id); if (!l) return no(410, 'removed', "This locker isn't there any more."); changed(); return { removed: l.number };
+          const l = db.get('DELETE FROM lockers WHERE id = ? RETURNING number', v.id); if (!l) return no(410, 'removed', GONE); changed(); return { removed: l.number };
         } },
       },
       status: () => `Lockers: ${full()} of ${COUNT} taken, ${db.get('SELECT count(*) AS n FROM locker_things').n} things in them. The management terminal is ${MANAGE ? 'on' : 'off: LOCKERS_PASSWORD is not set'}.`,

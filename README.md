@@ -38,7 +38,7 @@ Everything is a `POST` with JSON. `GET /db/state` says under `lockers` how many 
 
 | Ask | With | Answer |
 |---|---|---|
-| `/db/locker` | `number`, `word` (the code word) | Opens it, or claims a free one (`fresh`): `things`, each `{ id, kind, variant }` |
+| `/db/locker` | `number`, `word` (the code word) | Opens it, or claims a free one (`fresh`): `things`, each `{ id, kind, variant }`. With `claim: false` it never claims: a free one is then `removed` |
 | `/db/locker/put` | the same, `once`, and the `id` of a thing on the floor, or `kind` and `variant` from the hand | the `thing`, and all `things` |
 | `/db/locker/take` | the same, `once`, `id`, and perhaps `to: { zone, x, y, z, turn }` | the `thing` for the hand, or the `item` on the floor, and all `things` |
 | `/db/lockers` | `password`: the management password | every locker with `id`, `number`, `word`, `made`, `used`, `things` |
