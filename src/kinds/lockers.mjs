@@ -1,20 +1,21 @@
-// Lockers: a number and a password, and in it the same loose things that can lie on the floor. The sweeping doesn't reach them.
-// It's a bit of fun, so passwords are kept as they are, and the management terminal shows them; HINT tells people so. They are never
-// logged, and nothing but the terminal's list ever has them.
+// Lockers: a number and a code word, and in it the same loose things that can lie on the floor. The sweeping doesn't reach them.
+// It's a bit of fun, so code words are kept as they are, and the management terminal shows them; ASK tells people so, right where they
+// type one. They are never logged, and nothing but the terminal's list ever has them. Only the terminal itself has a real password.
 // A thing is always in exactly one place. Every move is one step in the database, also between the floor and a locker, and has a code
 // from the page (`once`): the same move sent again, because its answer got lost, gets that answer again and moves nothing.
 import { createHash, timingSafeEqual } from 'node:crypto'; import { fresh, goodDrop, goodThing } from './floor.mjs';
-export const HINT = "Don't use a real password. Whoever runs the mall can read it.";
+/** What to show beside the input, for a free number and for a taken one. The page puts the number in for {number}. */
+export const ASK = { claim: "Pick a code word for locker {number}. Don't use a real password: this isn't very secure, and whoever runs the mall can read it.", open: 'Code word for locker {number}. Not a real password.' };
 const ANSWERS = 200;                                // how many answers are remembered for each locker
 const whole = (v, min, max) => Number.isSafeInteger(v) && v >= min && v <= max, hash = (s) => createHash('sha256').update(s).digest(), same = (a, b) => timingSafeEqual(hash(a), hash(b));
 
-/** The password as it is kept, or null: 1 to 30 signs of any language, none of them invisible. */
-export function goodPassword(v) { if (typeof v !== 'string') return null; const s = v.normalize('NFC').trim(); return /^[^\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]{1,30}$/u.test(s) ? s : null; }
+/** The code word as it is kept, or null: 1 to 30 signs of any language, none of them invisible. */
+export function goodWord(v) { if (typeof v !== 'string') return null; const s = v.normalize('NFC').trim(); return /^[^\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]{1,30}$/u.test(s) ? s : null; }
 
 export default {
   id: 'lockers',
   migrations: [
-    `CREATE TABLE lockers (id INTEGER PRIMARY KEY AUTOINCREMENT, number INTEGER NOT NULL UNIQUE, password TEXT NOT NULL, made TEXT NOT NULL, used TEXT NOT NULL) STRICT;
+    `CREATE TABLE lockers (id INTEGER PRIMARY KEY AUTOINCREMENT, number INTEGER NOT NULL UNIQUE, word TEXT NOT NULL, made TEXT NOT NULL, used TEXT NOT NULL) STRICT;
      CREATE TABLE locker_things (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, locker INTEGER NOT NULL REFERENCES lockers (id) ON DELETE CASCADE, kind TEXT NOT NULL, variant INTEGER NOT NULL) STRICT;
      CREATE INDEX locker_things_in ON locker_things (locker, n);
      CREATE TABLE locker_answers (n INTEGER PRIMARY KEY AUTOINCREMENT, locker INTEGER NOT NULL REFERENCES lockers (id) ON DELETE CASCADE, once TEXT NOT NULL, asked TEXT NOT NULL, answer TEXT NOT NULL, UNIQUE (locker, once)) STRICT;`,
@@ -24,16 +25,16 @@ export default {
     manage: { each: 60, all: 200, seconds: 60 }, 'manage-wrong': { each: 5, all: 50, seconds: 900 },
   }),
   setup({ db, today, mall, changed, no, num, secret, on }) {
-    const COUNT = num('LOCKERS', 120), ROOM = num('LOCKER_THINGS', 12), MANAGE = secret('LOCKERS_PASSWORD'), WRONG = 'Too many wrong passwords. Try again in a quarter of an hour.';
+    const COUNT = num('LOCKERS', 120), ROOM = num('LOCKER_THINGS', 12), MANAGE = secret('LOCKERS_PASSWORD'), LATER = 'Try again in a quarter of an hour.';
     const things = (l) => db.all('SELECT id, kind, variant FROM locker_things WHERE locker = ? ORDER BY n', l.id).map((r) => ({ ...r })), full = () => db.get('SELECT count(*) AS n FROM lockers').n;
-    /** The locker with this number, if the password is right: { l }. { l: null } if it is free, and { not } with the answer if it can't be opened. */
+    /** The locker with this number, if the code word is right: { l }. { l: null } if it is free, and { not } with the answer if it can't be opened. */
     const enter = (v, may, over) => {
-      if (!whole(v.number, 1, 1e6)) return { not: no(400, 'number', `There are lockers 1 to ${COUNT}.`) }; const password = goodPassword(v.password); if (!password) return { not: no(400, 'letters', 'A password of 1 to 30 letters, digits or signs, please.') };
-      if (over('locker-wrong')) return { not: no(429, 'slow', WRONG) }; const l = db.get('SELECT id, number, password, used FROM lockers WHERE number = ?', v.number); if (!l) return { l: null, password };
-      if (!same(password, l.password)) { may('locker-wrong'); return { not: no(403, 'wrong', "This locker is taken, and that isn't its password.") }; } return { l };
+      if (!whole(v.number, 1, 1e6)) return { not: no(400, 'number', `There are lockers 1 to ${COUNT}.`) }; const word = goodWord(v.word); if (!word) return { not: no(400, 'letters', 'A code word of 1 to 30 letters, digits or signs, please.') };
+      if (over('locker-wrong')) return { not: no(429, 'slow', `Too many wrong code words. ${LATER}`) }; const l = db.get('SELECT id, number, word, used FROM lockers WHERE number = ?', v.number); if (!l) return { l: null, word };
+      if (!same(word, l.word)) { may('locker-wrong'); return { not: no(403, 'wrong', "This locker is taken, and that isn't its code word.") }; } return { l };
     };
     const manage = (v, may, over) => {
-      if (!MANAGE) return no(403, 'manage-off', 'The management terminal is switched off.'); if (over('manage-wrong')) return no(429, 'slow', WRONG);
+      if (!MANAGE) return no(403, 'manage-off', 'The management terminal is switched off.'); if (over('manage-wrong')) return no(429, 'slow', `Too many wrong passwords. ${LATER}`);
       if (typeof v.password !== 'string' || !same(v.password, MANAGE)) { may('manage-wrong'); return no(403, 'wrong', "That isn't the password."); } return may('manage') ? null : no(429, 'slow');
     };
     /** One thing in or out. act() says what came of it, or { no: [status, code, message] }; that is remembered together with the move itself. */
@@ -48,14 +49,14 @@ export default {
       if (floor && !a.no) changed(); return say(a);
     };
     return {
-      state: () => ({ lockers: { count: COUNT, room: ROOM, taken: db.all('SELECT number FROM lockers ORDER BY number').map((r) => r.number), manage: !!MANAGE, hint: HINT } }), closed: () => ({ lockers: null }),
+      state: () => ({ lockers: { count: COUNT, room: ROOM, taken: db.all('SELECT number FROM lockers ORDER BY number').map((r) => r.number), manage: !!MANAGE, ask: ASK } }), closed: () => ({ lockers: null }),
       routes: {
         // Opens it, or makes a free one yours.
         'POST /locker': { public: true, most: 1000, run({ v, may, over }) {
-          const { l, not, password } = enter(v, may, over); if (not) return not; if (!l && v.number > COUNT) return no(400, 'number', `There are lockers 1 to ${COUNT}.`); if (!may('locker')) return no(429, 'slow');
-          if (l) { if (l.used !== today()) db.run('UPDATE lockers SET used = ? WHERE id = ?', today(), l.id); return { number: l.number, fresh: false, things: things(l), room: ROOM, hint: HINT }; }
-          if (!may('locker-claim')) return no(429, 'slow', 'That was a lot of new lockers. Try again in an hour.'); db.run('INSERT INTO lockers (number, password, made, used) VALUES (?, ?, ?, ?)', v.number, password, today(), today()); changed();
-          return { number: v.number, fresh: true, things: [], room: ROOM, hint: HINT };
+          const { l, not, word } = enter(v, may, over); if (not) return not; if (!l && v.number > COUNT) return no(400, 'number', `There are lockers 1 to ${COUNT}.`); if (!may('locker')) return no(429, 'slow');
+          if (l) { if (l.used !== today()) db.run('UPDATE lockers SET used = ? WHERE id = ?', today(), l.id); return { number: l.number, fresh: false, things: things(l), room: ROOM }; }
+          if (!may('locker-claim')) return no(429, 'slow', 'That was a lot of new lockers. Try again in an hour.'); db.run('INSERT INTO lockers (number, word, made, used) VALUES (?, ?, ?, ?)', v.number, word, today(), today()); changed();
+          return { number: v.number, fresh: true, things: [], room: ROOM };
         } },
         // From the floor (id), or from a visitor's hand (kind, variant): the page alone knows what is in a hand, as when something is put down.
         'POST /locker/put': { public: true, most: 1000, run(r) {
@@ -75,7 +76,7 @@ export default {
           });
         } },
         // The management terminal. These stay open when the rest is closed.
-        'POST /lockers': { run({ v, may, over }) { return manage(v, may, over) ?? { lockers: db.all('SELECT id, number, password, made, used FROM lockers ORDER BY number').map((l) => ({ ...l, things: things(l) })) }; } },
+        'POST /lockers': { run({ v, may, over }) { return manage(v, may, over) ?? { lockers: db.all('SELECT id, number, word, made, used FROM lockers ORDER BY number').map((l) => ({ ...l, things: things(l) })) }; } },
         // By the locker's own id from the list, not its number: sent twice, it can't hit whoever took the number meanwhile.
         'POST /lockers/remove': { run({ v, may, over }) {
           const not = manage(v, may, over); if (not) return not; if (!whole(v.id, 1, Number.MAX_SAFE_INTEGER)) return no(400, 'bad');

@@ -6,7 +6,7 @@ The one place where the [mall](https://github.com/Thrasherop/mall) keeps data: a
 |---|---|
 | The ten best scores of each arcade game | everyone |
 | Things put down on the mall's floor | everyone; swept after five minutes with nobody there |
-| Lockers, with the same loose things in them | whoever knows the locker's password; never swept |
+| Lockers, with the same loose things in them | whoever knows the locker's code word; never swept |
 | Notes about the horses in the Stables | anyone who types a name; it proves nothing |
 
 **The mall works without it.** When it's missing or down, the scores, the shared floor and the lockers aren't offered, and horse notes wait in the writer's browser.
@@ -34,15 +34,15 @@ Node 24 and nothing else: `node tests/check.mjs`. It makes up its own mall. With
 
 ## Lockers
 
-Everything is a `POST` with JSON. `GET /db/state` says under `lockers` how many there are, which numbers are taken, and a line to show about passwords.
+Everything is a `POST` with JSON. `GET /db/state` says under `lockers` how many there are, which numbers are taken, and in `ask` what to show beside the input: `claim` for a free number, `open` for a taken one.
 
 | Ask | With | Answer |
 |---|---|---|
-| `/db/locker` | `number`, `password` | Opens it, or claims a free one (`fresh`): `things`, each `{ id, kind, variant }` |
+| `/db/locker` | `number`, `word` (the code word) | Opens it, or claims a free one (`fresh`): `things`, each `{ id, kind, variant }` |
 | `/db/locker/put` | the same, `once`, and the `id` of a thing on the floor, or `kind` and `variant` from the hand | the `thing`, and all `things` |
 | `/db/locker/take` | the same, `once`, `id`, and perhaps `to: { zone, x, y, z, turn }` | the `thing` for the hand, or the `item` on the floor, and all `things` |
-| `/db/lockers` | the management password | every locker with `id`, `number`, `password`, `made`, `used`, `things` |
-| `/db/lockers/remove` | the management password, the locker's `id` | `removed`: its number. Its things are gone too |
+| `/db/lockers` | `password`: the management password | every locker with `id`, `number`, `word`, `made`, `used`, `things` |
+| `/db/lockers/remove` | `password`, and the locker's `id` | `removed`: its number. Its things are gone too |
 
 `once` is a random code of 16 to 40 letters for each move. After a lost answer, send the same message with the same code: nothing moves twice.
 
@@ -52,7 +52,7 @@ Everything is a `POST` with JSON. `GET /db/state` says under `lockers` how many 
 | `LOCKERS`, `LOCKER_THINGS` | 120, 12 | How many lockers, and how many things fit in one |
 | `LOCKERS_AN_HOUR`, `LOCKER_MOVES_A_MINUTE` | 5, 60 | New lockers, and openings and moves, for each address |
 
-Ten wrong locker passwords from an address, or five at the terminal, and it has to wait up to 15 minutes.
+Ten wrong code words from an address, or five at the terminal, and it has to wait up to 15 minutes.
 
 ## What it promises
 
@@ -60,5 +60,5 @@ Ten wrong locker passwords from an address, or five at the terminal, and it has 
 - **A damaged or newer database is never replaced.** It stops and says so.
 - **No addresses** are kept or logged. For the limits they are scrambled, in memory, for an hour.
 - **Horse notes close by themselves** when more than 10 KB arrive within ten minutes, from everyone together (`NOTES_BYTES`), until `./db open notes`. A note is only ever text: bound into the SQL, written as JSON, without control characters. Notes and names never reach the log.
-- **Locker passwords are not protected,** on purpose: they are in `mall.db` and its copies as they were typed, and the mall tells people not to use a real one. They never reach the log, and only the management list shows them.
+- **Code words of lockers are not protected,** on purpose: they are in `mall.db` and its copies as they were typed, and the mall tells people not to use a real password. They never reach the log, and only the management list shows them.
 - **Games run in the visitor's browser,** so someone determined can send a made-up score. There is a highest believable one for each game, ten scores an hour for each address, and a command that removes one.

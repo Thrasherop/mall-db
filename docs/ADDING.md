@@ -52,7 +52,7 @@ export default {
 | `status` | A line for `./db status` |
 
 - **`public: true`**: the owner can switch it off with `./db close`.
-- **`run({ v, name, may, over })`**: the message, the `X-Name` a page sent (unchecked), `may('<limit>')`, and `over('<limit>')`, which looks without counting, for wrong passwords.
+- **`run({ v, name, may, over })`**: the message, the `X-Name` a page sent (unchecked), `may('<limit>')`, and `over('<limit>')`, which looks without counting, for wrong code words and passwords.
 - **`most`**: the largest message in bytes. Without it, 500.
 
 ## Before it is done
