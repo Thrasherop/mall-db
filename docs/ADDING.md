@@ -39,6 +39,7 @@ export default {
 | `mall` | What the mall said, if the kind has `asks: { name: ['/file.json', check] }`. `null` until it has answered |
 | `now()`, `today()` | The time, and the day in Utah |
 | `num(name, standard)` | A setting from the compose file |
+| `secret(name)` | A password from the compose file, or `''`. Never log it |
 | `visitors.idle()` | Milliseconds since anyone asked for something |
 | `dir` | The data folder, for a file under `export/`. Write it with `put()` from `db.mjs`, so nobody reads half of it |
 
@@ -51,7 +52,7 @@ export default {
 | `status` | A line for `./db status` |
 
 - **`public: true`**: the owner can switch it off with `./db close`.
-- **`run({ v, name, may })`**: the message, the `X-Name` a page sent (unchecked), and `may('<limit>')`.
+- **`run({ v, name, may, over })`**: the message, the `X-Name` a page sent (unchecked), `may('<limit>')`, and `over('<limit>')`, which looks without counting, for wrong code words and passwords.
 - **`most`**: the largest message in bytes. Without it, 500.
 
 ## Before it is done

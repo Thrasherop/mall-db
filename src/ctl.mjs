@@ -6,7 +6,7 @@ const HELP = `./db status                    is everything well?
 ./db remove <game> <place>     one score away
 ./db clear <game>              a whole table away
 ./db sweep                     the floor empty
-./db close | open              scores and the floor off for visitors, and on again
+./db close | open              scores, floor and lockers off for visitors, and on again
 ./db close notes | open notes  the same for new horse notes; they close by themselves when too much comes in
 ./db backup                    a copy right now, beside the daily ones`;
 const [what = 'status', ...rest] = process.argv.slice(2), stop = (t) => { console.error(t); process.exit(1); }, num = (n) => n.toLocaleString('en-US');
@@ -20,7 +20,7 @@ const DO = {
   async remove(game, place) { if (!game || !/^\d+$/.test(place ?? '')) stop('Which one?  ./db remove <game> <place>    ./db scores shows both'); const { removed: x } = await ask('remove', game, place); console.log(`Removed: ${x.name} ${num(x.score)}, ${x.date}`); },
   async clear(game) { if (!game) stop('Which game?  ./db clear <game>'); console.log(`Removed the whole table of ${game}: ${(await ask('clear', game)).removed} scores.`); },
   async sweep() { console.log(`Swept up ${(await ask('sweep')).removed} things.`); },
-  async close(what) { await ask('close', ...(what ? [what] : [])); console.log(what ? 'Closed: no new horse notes. What there is stays.' : 'Closed. The mall goes on without scores and the shared floor. Horse notes still work.'); },
+  async close(what) { await ask('close', ...(what ? [what] : [])); console.log(what ? 'Closed: no new horse notes. What there is stays.' : 'Closed. The mall goes on without scores, the shared floor and the lockers. Horse notes still work.'); },
   async open(what) { await ask('open', ...(what ? [what] : [])); console.log('Open.'); },
   async backup() { console.log(`Copied to mall-db/backups/${(await ask('backup')).file}`); },
 };

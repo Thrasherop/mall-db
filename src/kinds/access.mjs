@@ -1,4 +1,4 @@
-// The switches: scores and the floor, and the notes, can be closed for visitors and opened again. They stay as they are after a restart.
+// The switches: scores, the floor and the lockers together, and the notes, can be closed for visitors and opened again. They stay as they are after a restart.
 export default {
   id: 'access',
   migrations: [
